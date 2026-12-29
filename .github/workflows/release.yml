@@ -122,11 +122,11 @@ jobs:
       matrix:
         include:
           - target: x86_64-apple-darwin
-            runner: macos-14
+            runner: macos-15
             asset: denia-x86_64-apple-darwin
             ext: ""
           - target: aarch64-apple-darwin
-            runner: macos-14
+            runner: macos-15
             asset: denia-aarch64-apple-darwin
             ext: ""
           - target: x86_64-pc-windows-msvc
