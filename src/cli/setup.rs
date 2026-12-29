@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use super::common::{
-    config_writer, io, paths::InstallContext, privilege, provision, secrets, systemd, zot,
+    config_writer, deps, io, paths::InstallContext, privilege, provision, secrets, systemd, zot,
 };
 
 #[derive(clap::Args, Debug)]
@@ -37,6 +37,7 @@ pub fn run(args: SetupArgs) -> anyhow::Result<()> {
 fn plan() -> Vec<Step> {
     use Step::*;
     vec![
+        EnsureRuntimeDependencies,
         EnsureGroup,
         EnsureBuildkitGroup,
         EnsureUser,
@@ -59,6 +60,7 @@ fn plan() -> Vec<Step> {
 }
 
 enum Step {
+    EnsureRuntimeDependencies,
     EnsureGroup,
     EnsureBuildkitGroup,
     EnsureUser,
@@ -83,6 +85,11 @@ impl Step {
     fn label(&self, ctx: &InstallContext) -> String {
         use Step::*;
         match self {
+            EnsureRuntimeDependencies => format!(
+                "ensure runtime OS packages, sops {}, and buildkit {} binaries",
+                deps::SOPS_VERSION,
+                deps::BUILDKIT_VERSION
+            ),
             EnsureGroup => "groupadd --system denia (if absent)".into(),
             EnsureBuildkitGroup => "groupadd --system buildkit (if absent)".into(),
             EnsureUser => "useradd --system denia (gid=denia, no home, nologin)".into(),
@@ -134,6 +141,7 @@ impl Step {
     fn execute(&self, ctx: &InstallContext) -> anyhow::Result<()> {
         use Step::*;
         match self {
+            EnsureRuntimeDependencies => deps::ensure_runtime_binaries_and_packages()?,
             EnsureGroup => {
                 provision::ensure_group("denia")?;
             }
@@ -223,6 +231,10 @@ mod tests {
             .map(|step| step.label(&ctx))
             .collect::<Vec<_>>();
 
+        let runtime_deps = labels
+            .iter()
+            .position(|label| label.contains("ensure runtime OS packages"))
+            .expect("runtime dependencies step");
         let buildkit_group = labels
             .iter()
             .position(|label| label.contains("groupadd --system buildkit"))
@@ -244,6 +256,8 @@ mod tests {
             .position(|label| label == "systemctl enable --now denia.service")
             .expect("denia enable step");
 
+        assert!(runtime_deps < zot_reconcile);
+        assert!(runtime_deps < buildkit_unit);
         assert!(buildkit_group < buildkit_unit);
         assert!(zot_reconcile < buildkit_unit);
         assert!(buildkit_unit < daemon_reload);

@@ -109,7 +109,7 @@ pub fn dispatch(cli: Cli) -> anyhow::Result<()> {
         #[cfg(target_os = "linux")]
         Some(Commands::ReconcileManagedDependencies) => {
             crate::cli::common::privilege::require_root()?;
-            crate::cli::common::zot::reconcile_managed_install()
+            crate::cli::common::deps::reconcile_for_update()
         }
         Some(Commands::Console(args)) => {
             // Client console is async (websocket + PTY bridge); build a runtime

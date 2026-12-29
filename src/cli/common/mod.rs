@@ -1,4 +1,5 @@
 pub mod config_writer;
+pub mod deps;
 pub mod io;
 pub mod paths;
 pub mod platform;
