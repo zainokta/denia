@@ -9,24 +9,33 @@ use predicates::prelude::*;
 fn auth_saves_profile_and_prints_confirmation() {
     let server = MockServer::start();
 
+    let expected_ua = concat!("denia-cli/", env!("CARGO_PKG_VERSION"));
     let _healthz = server.mock(|when, then| {
-        when.method(GET).path("/healthz");
+        when.method(GET)
+            .path("/healthz")
+            .header("user-agent", expected_ua);
         then.status(200).body("ok");
     });
     let _login = server.mock(|when, then| {
-        when.method(POST).path("/v1/auth/login");
+        when.method(POST)
+            .path("/v1/auth/login")
+            .header("user-agent", expected_ua);
         then.status(200)
             .header("content-type", "application/json")
             .body(r#"{"token":"sess","expires_at":"2026-01-01T00:00:00Z"}"#);
     });
     let _mint = server.mock(|when, then| {
-        when.method(POST).path("/v1/api-tokens");
+        when.method(POST)
+            .path("/v1/api-tokens")
+            .header("user-agent", expected_ua);
         then.status(200)
             .header("content-type", "application/json")
             .body(r#"{"id":"i","name":"denia-cli","token":"longlived"}"#);
     });
     let _me = server.mock(|when, then| {
-        when.method(GET).path("/v1/me");
+        when.method(GET)
+            .path("/v1/me")
+            .header("user-agent", expected_ua);
         then.status(200)
             .header("content-type", "application/json")
             .body("{}");

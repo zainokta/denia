@@ -81,21 +81,12 @@ pub async fn run(args: AuthArgs) -> anyhow::Result<()> {
 
     // 2. Probe reachability via GET /healthz.
     let api = ClientApi::new(&url);
-    {
-        let probe = reqwest::Client::new()
-            .get(format!("{url}/healthz"))
-            .send()
-            .await;
-        match probe {
-            Err(e) => anyhow::bail!("cannot reach Denia at {url}: {e}"),
-            Ok(resp) if !resp.status().is_success() => {
-                anyhow::bail!(
-                    "cannot reach Denia at {url}: /healthz returned {}",
-                    resp.status()
-                )
-            }
-            Ok(_) => {}
+    match api.healthz().await {
+        Ok(()) => {}
+        Err(super::http::ClientApiError::Api { status, .. }) => {
+            anyhow::bail!("cannot reach Denia at {url}: /healthz returned {status}")
         }
+        Err(e) => anyhow::bail!("cannot reach Denia at {url}: {e}"),
     }
 
     // 3. Resolve username.

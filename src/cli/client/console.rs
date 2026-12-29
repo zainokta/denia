@@ -8,6 +8,8 @@ use std::path::PathBuf;
 use clap::Args;
 use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::header::{HeaderValue, USER_AGENT as UA_HEADER};
 
 use super::http::{ClientApi, ServiceView};
 use super::manifest::DeniaManifest;
@@ -125,7 +127,11 @@ fn terminal_size() -> (u16, u16) {
 }
 
 async fn run_terminal(ws_url: String) -> anyhow::Result<()> {
-    let (stream, _) = tokio_tungstenite::connect_async(&ws_url).await?;
+    let mut request = ws_url.into_client_request()?;
+    request
+        .headers_mut()
+        .insert(UA_HEADER, HeaderValue::from_static(super::http::USER_AGENT));
+    let (stream, _) = tokio_tungstenite::connect_async(request).await?;
     let (mut write, mut read) = stream.split();
     let _raw = RawModeGuard::enter()?;
 

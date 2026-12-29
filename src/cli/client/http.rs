@@ -130,6 +130,8 @@ pub struct PruneCategoryView {
     pub error: Option<String>,
 }
 
+pub(crate) const USER_AGENT: &str = concat!("denia-cli/", env!("CARGO_PKG_VERSION"));
+
 pub struct ClientApi {
     base_url: String,
     http: reqwest::Client,
@@ -137,10 +139,30 @@ pub struct ClientApi {
 
 impl ClientApi {
     pub fn new(base_url: &str) -> Self {
+        let http = reqwest::Client::builder()
+            .user_agent(USER_AGENT)
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
         Self {
             base_url: base_url.trim_end_matches('/').to_string(),
-            http: reqwest::Client::new(),
+            http,
         }
+    }
+
+    /// GET /healthz without auth; used by `denia auth` to verify reachability
+    /// with the same client configuration (including `User-Agent`).
+    pub async fn healthz(&self) -> Result<(), ClientApiError> {
+        let response = self
+            .http
+            .get(format!("{}/healthz", self.base_url))
+            .send()
+            .await?;
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.text().await.unwrap_or_default();
+            return Err(ClientApiError::Api { status, body });
+        }
+        Ok(())
     }
 
     async fn get_json<T: DeserializeOwned>(
@@ -603,5 +625,34 @@ mod tests {
         let view = api.get_deployment("tok", "d1").await.unwrap();
         assert_eq!(view.id, "d1");
         assert_eq!(view.status, "Healthy");
+    }
+
+    #[tokio::test]
+    async fn requests_include_denia_cli_user_agent() {
+        use httpmock::prelude::*;
+        let server = MockServer::start_async().await;
+        let healthz = server
+            .mock_async(|when, then| {
+                when.method(GET)
+                    .path("/healthz")
+                    .header("user-agent", USER_AGENT);
+                then.status(200).body("ok");
+            })
+            .await;
+        let me = server
+            .mock_async(|when, then| {
+                when.method(GET)
+                    .path("/v1/me")
+                    .header("user-agent", USER_AGENT);
+                then.status(200)
+                    .header("content-type", "application/json")
+                    .body("{}");
+            })
+            .await;
+        let api = ClientApi::new(&server.base_url());
+        api.healthz().await.unwrap();
+        api.me("tok").await.unwrap();
+        healthz.assert_async().await;
+        me.assert_async().await;
     }
 }
