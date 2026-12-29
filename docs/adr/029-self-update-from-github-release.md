@@ -72,6 +72,63 @@ refresh.
 `env!("CARGO_PKG_VERSION")` with `semver`. Without `--force`, a release that is
 not strictly newer is a no-op. `--check` reports status and never downloads.
 
+## Amendment (2026-10-02): Target-release dependency reconciliation
+
+After verifying and installing the new binary, the updater invokes a hidden,
+root-only reconciliation command (`__reconcile-managed-dependencies`) on the
+absolute installed binary. That binary supplies its own pinned runtime
+dependencies so the old updater's compiled-in pins cannot decide dependencies
+for a newer release:
+
+1. **Required OS runtime packages** (`age`, `git`, `runc`, `acl`/`setfacl`,
+   `iproute2`/`ss`, `curl`, `ca-certificates`): installed via the host package
+   manager only when missing; untouched when already present.
+2. **System accounts, groups, and missing directories**: idempotently ensures
+   the `denia` user/group, `buildkit` group + `denia` membership, missing
+   `/var/lib/denia` subdirectories (never altering permissions on existing
+   directories used by live workloads), and `/sys/fs/cgroup/denia` if absent.
+3. **Pinned SOPS binary** (`/usr/local/bin/sops`): downloaded and SHA-256
+   verified if `sops` is missing.
+4. **Pinned BuildKit** (`/usr/local/bin/buildctl`, `/usr/local/bin/buildkitd`,
+   `buildkit.service`, and `buildkit.service.d/99-denia.conf`): binaries
+   downloaded and SHA-256 verified before extraction if missing; systemd unit
+   and override reconciled without restarting an already-matching active
+   service, then verified active.
+5. **Pinned Denia-managed Zot** (`/usr/local/bin/zot`, `/etc/denia/zot.json`,
+   `zot.service`, `/var/lib/denia/zot`, and `denia.service.d/20-zot.conf`):
+   reconciled and verified active.
+
+Reconciliation must finish and required services (BuildKit and Zot) must become
+active before Denia restarts.
+If reconciliation fails, restore the previous Denia binary atomically and do
+not restart Denia into the failed release. If Denia itself fails to restart,
+restore its binary and attempt to restart the previous release. Report recovery
+failures explicitly. Successfully reconciled dependencies stay installed if a
+later Denia restart fails. `--force` uses the same lifecycle; `--check` returns
+before any dependency provisioning, file writes, or service operations.
+
+Targets without the hidden handoff command fail closed, including explicitly
+selected older releases. Rollback restores the prior binary rather than guessing
+which dependencies that release requires.
+
+An already-published updater that only swaps the binary and restarts has no
+dependency handoff. Installing a release containing this amendment cannot
+retroactively change that running process. A deployment upgrading from such a
+release requires a transition release carrying the handoff before it relies on
+Zot. The existing non-root systemd unit
+cannot safely provision a root-owned dependency during daemon startup. This PR
+does not add daemon privileges to hide that rollout requirement.
+
+The rollout is two releases. Backport the dependency-neutral updater handoff
+to a transition release that keeps the existing registry backend and unit. Its
+internal reconciliation command has no managed registry dependency to install.
+Once hosts have installed that updater through their normal signed update,
+publish the Zot-enabled release. The transition updater invokes reconciliation
+from the newly installed Zot-enabled binary before restarting Denia. Do not
+offer a direct jump from a pre-handoff release as an automatically provisioned
+upgrade. Creating and publishing that transition release is release work beyond
+this PR's existing branch update.
+
 ## Consequences
 
 - Easier: `sudo denia update` upgrades an install in seconds without a host
